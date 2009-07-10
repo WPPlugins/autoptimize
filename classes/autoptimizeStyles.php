@@ -1,13 +1,4 @@
 <?php
-function dodebug($txt,$txt2=null){
-	static $text = '';
-	if($txt2 != null)
-	{	$txt = $txt2;
-	}
-	file_put_contents(ABSPATH.'/debug.txt',$text.$txt);
-	$text .= $txt;
-}
-set_error_handler('dodebug');
 class autoptimizeStyles extends autoptimizeBase
 {
 	private $css = array();
@@ -77,7 +68,6 @@ class autoptimizeStyles extends autoptimizeBase
 		foreach($this->css as $group)
 		{
 			list($media,$css) = $group;
-			dodebug('corro con media css'.$media.' '.$css.'END');
 			if(preg_match('#^INLINE;#',$css))
 			{
 				//<style>
@@ -139,14 +129,16 @@ class autoptimizeStyles extends autoptimizeBase
 					if(file_exists($path) && is_readable($path))
 					{
 						$code = $this->fixurls($path,file_get_contents($path));
-						$media = preg_replace('#^.*(?:\)|"|\')(.*)(?:\s|;).*$#','$1',$import);
+						/*$media = preg_replace('#^.*(?:\)|"|\')(.*)(?:\s|;).*$#','$1',$import);
 						$media = array_map('trim',explode(' ',$media));
 						if(empty($media))
 						{
-							$thiscss = preg_replace('#(/\*FILESTART\*/.*)'.preg_quote($import,'#').'#Us',$code.'$1',$thiscss);
-						}/*else{
+							$thiscss = [...] (Line under)
+						}else{
 							//media in @import - how should I handle these?
+							//TODO: Infinite recursion!
 						}*/
+						$thiscss = preg_replace('#(/\*FILESTART\*/.*)'.preg_quote($import,'#').'#Us',$code.'$1',$thiscss);
 					}/*else{
 						//getpath is not working?
 					}*/

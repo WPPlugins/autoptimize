@@ -2,13 +2,19 @@
 /*
 Plugin Name: Autoptimize
 Plugin URI: http://www.turleando.com.ar/
-Description: Optimiza tu sitio web, uniendo el CSS y JavaScript, y comprimi&eacute;ndolo.
-Version: 0.3
+Description: Optimizes your website, concatenating the CSS and JavaScript code, and compressing it.
+Version: 0.4
 Author: Emilio López
 Author URI: http://www.turleando.com.ar/
 Released under the GNU General Public License (GPL)
 http://www.gnu.org/licenses/gpl.txt
 */
+
+//Pre-2.6 compatibility
+if(!defined('WP_PLUGIN_URL'))
+	define('WP_PLUGIN_URL',WP_CONTENT_URL.'/plugins');
+if(!defined('WP_PLUGIN_DIR'))
+	define('WP_PLUGIN_DIR',WP_CONTENT_DIR.'/plugins');
 
 //Load config class
 @include(WP_PLUGIN_DIR.'/autoptimize/classes/autoptimizeConfig.php');
@@ -16,12 +22,6 @@ http://www.gnu.org/licenses/gpl.txt
 //Set up the buffering
 function autoptimize_start_buffering()
 {
-	//Pre-2.6 compatibility
-	if(!defined('WP_PLUGIN_URL'))
-		define('WP_PLUGIN_URL',WP_CONTENT_URL.'/plugins');
-	if(!defined('WP_PLUGIN_DIR'))
-		define('WP_PLUGIN_DIR',WP_CONTENT_DIR.'/plugins');
-	
 	//Config element
 	$conf = autoptimizeConfig::instance();
 	

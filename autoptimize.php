@@ -1,9 +1,9 @@
 <?php
 /*
 Plugin Name: Autoptimize
-Plugin URI: http://www.turleando.com.ar/
+Plugin URI: http://www.turleando.com.ar/autoptimize/
 Description: Optimizes your website, concatenating the CSS and JavaScript code, and compressing it.
-Version: 0.4
+Version: 0.5
 Author: Emilio López
 Author URI: http://www.turleando.com.ar/
 Released under the GNU General Public License (GPL)
@@ -18,6 +18,10 @@ if(!defined('WP_PLUGIN_DIR'))
 
 //Load config class
 @include(WP_PLUGIN_DIR.'/autoptimize/classes/autoptimizeConfig.php');
+
+//Load translations
+$plugin_dir = basename(dirname(__FILE__));
+load_plugin_textdomain('autoptimize','wp-content/plugins/'.$plugin_dir.'/localization',$plugin_dir.'/localization');
 
 //Set up the buffering
 function autoptimize_start_buffering()
@@ -69,12 +73,26 @@ function autoptimize_end_buffering($content)
 		$classes[] = 'autoptimizeStyles';
 	if($conf->get('autoptimize_html'))
 		$classes[] = 'autoptimizeHTML';
+		
+	//Set some options
+	$classoptions = array(
+		'autoptimizeScripts' => array(
+			'justhead' => $conf->get('autoptimize_js_justhead')
+		),
+		'autoptimizeStyles' => array(
+			'justhead' => $conf->get('autoptimize_css_justhead')
+		),
+		'autoptimizeHTML' => array(
+			'justhead' => 0
+		)
+	);
+		
 	
 	//Run the classes
 	foreach($classes as $name)
 	{
 		$instance = new $name($content);
-		if($instance->read())
+		if($instance->read($classoptions[$name]['justhead']))
 		{
 			$instance->minify();
 			$instance->cache();

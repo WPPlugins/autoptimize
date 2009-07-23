@@ -3,7 +3,7 @@
 Plugin Name: Autoptimize
 Plugin URI: http://www.turleando.com.ar/autoptimize/
 Description: Optimizes your website, concatenating the CSS and JavaScript code, and compressing it.
-Version: 0.7
+Version: 0.8
 Author: Emilio López
 Author URI: http://www.turleando.com.ar/
 Released under the GNU General Public License (GPL)
@@ -77,13 +77,13 @@ function autoptimize_end_buffering($content)
 	//Set some options
 	$classoptions = array(
 		'autoptimizeScripts' => array(
-			'justhead' => $conf->get('autoptimize_js_justhead')
+			'justhead' => $conf->get('autoptimize_js_justhead'),
+			'trycatch' => $conf->get('autoptimize_js_trycatch')
 		),
 		'autoptimizeStyles' => array(
 			'justhead' => $conf->get('autoptimize_css_justhead')
 		),
 		'autoptimizeHTML' => array(
-			'justhead' => 0
 		)
 	);
 		
@@ -92,7 +92,7 @@ function autoptimize_end_buffering($content)
 	foreach($classes as $name)
 	{
 		$instance = new $name($content);
-		if($instance->read($classoptions[$name]['justhead']))
+		if($instance->read($classoptions[$name]))
 		{
 			$instance->minify();
 			$instance->cache();

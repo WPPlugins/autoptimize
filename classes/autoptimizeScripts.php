@@ -3,24 +3,29 @@
 class autoptimizeScripts extends autoptimizeBase
 {
 	private $scripts = array();
-	private $dontmove = array('document.write','show_ads.js','google_ad','blogcatalog.com/w','tweetmeme.com/i','mybloglog.com/');
-	private $domove = array('gaJsHost');
+	private $dontmove = array('document.write','show_ads.js','google_ad','blogcatalog.com/w','tweetmeme.com/i','mybloglog.com/','swfobject.embedSWF(');
+	private $domove = array('gaJsHost','load_cmc');
 	private $domovelast = array('addthis.com','/afsonline/show_afs_search.js','disqus.js');
+	private $trycatch = false;
 	private $jscode = '';
 	private $url = '';
 	private $move = array('first' => array(), 'last' => array());
 	private $restofcontent = '';
 	
 	//Reads the page and collects script tags
-	public function read($justhead)
+	public function read($options)
 	{
 		//Remove everything that's not the header
-		if($justhead == true)
+		if($options['justhead'] == true)
 		{
 			$content = explode('</head>',$this->content,2);
 			$this->content = $content[0].'</head>';
 			$this->restofcontent = $content[1];
 		}
+		
+		//Should we add try-catch?
+		if($options['trycatch'] == true)
+			$this->trycatch = true;
 		
 		//Get script files
 		if(preg_match_all('#<script.*</script>#Usmi',$this->content,$matches))
@@ -64,7 +69,12 @@ class autoptimizeScripts extends autoptimizeBase
 						//Can we move this?
 						if($this->ismovable($tag))
 						{
-							$this->move[] = $tag;
+							if($this->movetolast($tag))
+							{
+								$this->move['last'][] = $tag;
+							}else{
+								$this->move['first'][] = $tag;
+							}
 						}else{
 							//We shouldn't touch this
 							$tag = '';
@@ -92,12 +102,18 @@ class autoptimizeScripts extends autoptimizeBase
 			{
 				//Inline script
 				$script = preg_replace('#^INLINE;#','',$script);
+				//Add try-catch?
+				if($this->trycatch)
+					$script = 'try{'.$script.'}catch(e){}';
 				$this->jscode .= "\n".$script;
 			}else{
 				//External script
 				if($script !== false && file_exists($script) && is_readable($script))
 				{
 					$script = file_get_contents($script);
+					//Add try-catch?
+					if($this->trycatch)
+						$script = 'try{'.$script.'}catch(e){}';
 					$this->jscode .= "\n".$script;
 				}/*else{
 					//Couldn't read JS. Maybe getpath isn't working?

@@ -7,10 +7,10 @@ class autoptimizeStyles extends autoptimizeBase
 	private $restofcontent = '';
 	
 	//Reads the page and collects style tags
-	public function read($justhead)
+	public function read($options)
 	{
 		//Remove everything that's not the header
-		if($justhead == true)
+		if($options['justhead'] == true)
 		{
 			$content = explode('</head>',$this->content,2);
 			$this->content = $content[0].'</head>';
@@ -46,6 +46,9 @@ class autoptimizeStyles extends autoptimizeBase
 							{
 								$media[] = current(explode(' ',trim($elem),2));
 							}
+						}else{
+							//No media specified - applies to all
+							$media = array('all');
 						}
 
 						$this->css[] = array($media,$path);
@@ -228,7 +231,7 @@ class autoptimizeStyles extends autoptimizeBase
 		if(preg_match_all('#url\((.*)\)#Usi',$code,$matches))
 		{
 			$replace = array();
-			foreach($matches[1] as $url)
+			foreach($matches[1] as $k => $url)
 			{
 				//Remove quotes
 				$url = trim($url," \t\n\r\0\x0B\"'");
@@ -239,7 +242,9 @@ class autoptimizeStyles extends autoptimizeBase
 				}else{
 					//relative URL. Let's fix it!
 					$newurl = get_settings('home').str_replace('//','/',$dir.'/'.$url); //http://yourblog.com/wp-content/../image.png
-					$replace[$url] = $newurl;
+					$hash = md5($url);
+					$code = str_replace($matches[0][$k],$hash,$code);
+					$replace[$hash] = 'url('.$newurl.')';
 				}
 			}
 			

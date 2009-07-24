@@ -3,9 +3,9 @@
 class autoptimizeScripts extends autoptimizeBase
 {
 	private $scripts = array();
-	private $dontmove = array('document.write','show_ads.js','google_ad','blogcatalog.com/w','tweetmeme.com/i','mybloglog.com/','swfobject.embedSWF(');
-	private $domove = array('gaJsHost','load_cmc');
-	private $domovelast = array('addthis.com','/afsonline/show_afs_search.js','disqus.js');
+	private $dontmove = array('document.write','show_ads.js','google_ad','blogcatalog.com/w','tweetmeme.com/i','mybloglog.com/','swfobject.embedSWF(','var s_sid = ','histats.com/js','smowtion_size','ads.smowtion.com/ad.js','sc_project','statcounter.com/counter/counter.js');
+	private $domove = array('gaJsHost','load_cmc','jd.gallery.transitions.js');
+	private $domovelast = array('addthis.com','/afsonline/show_afs_search.js','disqus.js','networkedblogs.com/getnetworkwidget','infolinks.com/js/','jd.gallery.js.php','jd.gallery.transitions.js');
 	private $trycatch = false;
 	private $jscode = '';
 	private $url = '';
@@ -135,13 +135,13 @@ class autoptimizeScripts extends autoptimizeBase
 	public function cache()
 	{
 		$md5 = md5($this->jscode);
-		$cache = new autopimizeCache(WP_PLUGIN_DIR.'/autoptimize/cache/',$md5);
+		$cache = new autoptimizeCache($md5);
 		if(!$cache->check())
 		{
 			//Cache our code
 			$cache->cache($this->jscode,'text/javascript');
 		}
-		$this->url = WP_PLUGIN_URL.'/autoptimize/cache/'.$cache->getname();
+		$this->url = AUTOPTIMIZE_CACHE_URL.$cache->getname();
 	}
 	
 	//Returns the content

@@ -3,14 +3,16 @@
 class autoptimizeScripts extends autoptimizeBase
 {
 	private $scripts = array();
-	private $dontmove = array('document.write','show_ads.js','google_ad','blogcatalog.com/w','tweetmeme.com/i','mybloglog.com/','swfobject.embedSWF(','var s_sid = ','histats.com/js','smowtion_size','ads.smowtion.com/ad.js','sc_project','statcounter.com/counter/counter.js');
-	private $domove = array('gaJsHost','load_cmc','jd.gallery.transitions.js');
-	private $domovelast = array('addthis.com','/afsonline/show_afs_search.js','disqus.js','networkedblogs.com/getnetworkwidget','infolinks.com/js/','jd.gallery.js.php','jd.gallery.transitions.js');
+	private $dontmove = array('document.write','show_ads.js','google_ad','blogcatalog.com/w','tweetmeme.com/i','mybloglog.com/','var s_sid = ','histats.com/js','smowtion_size','ads.smowtion.com/ad.js','sc_project','statcounter.com/counter/counter.js','widgets.amung.us','WAU_','wau_add','ws.amazon.com/widgets','media.fastclick.net','/ads/','comment-form-quicktags/quicktags.php','edToolbar','intensedebate.com');
+	private $domove = array('gaJsHost','load_cmc','jd.gallery.transitions.js','swfobject.embedSWF(');
+	private $domovelast = array('addthis.com','/afsonline/show_afs_search.js','disqus.js','networkedblogs.com/getnetworkwidget','infolinks.com/js/','jd.gallery.js.php','jd.gallery.transitions.js','swfobject.embedSWF(');
 	private $trycatch = false;
+	private $yui = false;
 	private $jscode = '';
 	private $url = '';
 	private $move = array('first' => array(), 'last' => array());
 	private $restofcontent = '';
+	private $md5hash = '';
 	
 	//Reads the page and collects script tags
 	public function read($options)
@@ -27,6 +29,9 @@ class autoptimizeScripts extends autoptimizeBase
 		if($options['trycatch'] == true)
 			$this->trycatch = true;
 		
+		//Do we use yui?
+		$this->yui = $options['yui'];
+		
 		//Get script files
 		if(preg_match_all('#<script.*</script>#Usmi',$this->content,$matches))
 		{
@@ -39,8 +44,27 @@ class autoptimizeScripts extends autoptimizeBase
 					$path = $this->getpath($url);
 					if($path !==false && preg_match('#\.js$#',$path))
 					{
-						//Good script
-						$this->scripts[] = $path;
+						//Inline
+						if($this->ismergeable($tag))
+						{
+							//We can merge it
+							$this->scripts[] = $path;
+						}else{
+							//No merge, but maybe we can move it
+							if($this->ismovable($tag))
+							{
+								//Yeah, move it
+								if($this->movetolast($tag))
+								{
+									$this->move['last'][] = $tag;
+								}else{
+									$this->move['first'][] = $tag;
+								}
+							}else{
+								//We shouldn't touch this
+								$tag = '';
+							}
+						}
 					}else{
 						//External script (example: google analytics)
 						//OR Script is dynamic (.php etc)
@@ -121,21 +145,33 @@ class autoptimizeScripts extends autoptimizeBase
 			}
 		}
 		
+		//Check for already-minified code
+		$this->md5hash = md5($this->jscode);
+		$ccheck = new autoptimizeCache($this->md5hash,'js');
+		if($ccheck->check())
+		{
+			$this->jscode = $ccheck->retrieve();
+			return true;
+		}
+		unset($ccheck);
+		
 		//$this->jscode has all the uncompressed code now. 
-		if(class_exists('JSMin'))
+		if($this->yui == false && class_exists('JSMin'))
 		{
 			$this->jscode = trim(JSMin::minify($this->jscode));
 			return true;
+		}elseif($this->yui == true && autoptimizeYUI::available()){
+			$this->jscode = autoptimizeYUI::compress('js',$this->jscode);
+			return true;
+		}else{
+			return false;
 		}
-		
-		return false;
 	}
 	
 	//Caches the JS in uncompressed, deflated and gzipped form.
 	public function cache()
 	{
-		$md5 = md5($this->jscode);
-		$cache = new autoptimizeCache($md5);
+		$cache = new autoptimizeCache($this->md5hash,'js');
 		if(!$cache->check())
 		{
 			//Cache our code

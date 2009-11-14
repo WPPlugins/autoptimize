@@ -5,6 +5,10 @@ class autoptimizeStyles extends autoptimizeBase
 	private $csscode = array();
 	private $url = array();
 	private $restofcontent = '';
+	private $mhtml = '';
+	private $datauris = false;
+	private $yui = false;
+	private $hashmap = array();
 	
 	//Reads the page and collects style tags
 	public function read($options)
@@ -16,6 +20,12 @@ class autoptimizeStyles extends autoptimizeBase
 			$this->content = $content[0].'</head>';
 			$this->restofcontent = $content[1];
 		}
+		
+		//Store data: URIs setting for later use
+		$this->datauris = $options['datauris'];
+		
+		//Do we use yui?
+		$this->yui = $options['yui'];
 		
 		//Save IE hacks
 		$this->content = preg_replace('#(<\!--\[if.*\]>.*<\!\[endif\]-->)#Usie',
@@ -138,7 +148,7 @@ class autoptimizeStyles extends autoptimizeBase
 			{
 				foreach($matches[0] as $import)
 				{
-					$url = trim(preg_replace('#.+((?:https?|ftp)://.*\.css)(?:\s|"|\').+#','$1',$import)," \t\n\r\0\x0B\"'");
+					$url = trim(preg_replace('#^.*((?:https?|ftp)://.*\.css).*$#','$1',$import)," \t\n\r\0\x0B\"'");
 					$path = $this->getpath($url);
 					if(file_exists($path) && is_readable($path))
 					{
@@ -152,7 +162,7 @@ class autoptimizeStyles extends autoptimizeBase
 							//media in @import - how should I handle these?
 							//TODO: Infinite recursion!
 						}*/
-						$thiscss = preg_replace('#(/\*FILESTART\*/.*)'.preg_quote($import,'#').'#Us',$code.'$1',$thiscss);
+						$thiscss = preg_replace('#(/\*FILESTART\*/.*)'.preg_quote($import,'#').'#Us','/*FILESTART2*/'.$code.'$1',$thiscss);
 					}else{
 						//getpath is not working?
 						//Encode so preg_match doesn't see it
@@ -160,6 +170,8 @@ class autoptimizeStyles extends autoptimizeBase
 						$fiximports = true;
 					}
 				}
+				$thiscss = preg_replace('#/\*FILESTART\*/#','',$thiscss);
+				$thiscss = preg_replace('#/\*FILESTART2\*/#','/*FILESTART*/',$thiscss);
 			}
 			
 			//Recover imports
@@ -171,26 +183,108 @@ class autoptimizeStyles extends autoptimizeBase
 		unset($thiscss);
 		
 		//$this->csscode has all the uncompressed code now. 
-		if(class_exists('Minify_CSS_Compressor'))
+		$mhtmlcount = 0;
+		foreach($this->csscode as &$code)
 		{
-			foreach($this->csscode as &$code)
+			//Check for already-minified code
+			$hash = md5($code);
+			$ccheck = new autoptimizeCache($hash,'css');
+			if($ccheck->check())
+			{
+				$code = $ccheck->retrieve();
+				$this->hashmap[md5($code)] = $hash;
+				continue;
+			}
+			unset($ccheck);
+			
+			$imgreplace = array();
+			//Do the imaging!
+			if($this->datauris == true && function_exists('base64_encode') && preg_match_all('#(background[^;}]*url\((.*)\)[^;}]*)(?:;|$|})#Usm',$code,$matches))
+			{
+				foreach($matches[2] as $count => $quotedurl)
+				{
+					$url = trim($quotedurl," \t\n\r\0\x0B\"'");
+					$path = $this->getpath($url);
+					if($path != false && preg_match('#\.(jpe?j|png|gif|bmp)$#',$path) && file_exists($path) && is_readable($path) && filesize($path) <= 5120)
+					{
+						//It's an image
+						//Get type
+						switch(end(explode('.',$path)))
+						{
+							case 'jpej':
+							case 'jpg':
+								$dataurihead = 'data:image/jpeg;base64,';
+								break;
+							case 'gif':
+								$dataurihead = 'data:image/gif;base64,';
+								break;
+							case 'png':
+								$dataurihead = 'data:image/png;base64,';
+								break;
+							case 'bmp':
+								$dataurihead = 'data:image/bmp;base64,';
+								break;
+							default:
+								$dataurihead = 'data:application/octet-stream;base64,';
+						}
+						
+						//Encode the data
+						$base64data = base64_encode(file_get_contents($path));
+						
+						//Add it to the list for replacement
+						$imgreplace[$matches[1][$count]] = str_replace($quotedurl,$dataurihead.$base64data,$matches[1][$count]).";\n*".str_replace($quotedurl,'mhtml:%%MHTML%%!'.$mhtmlcount,$matches[1][$count]).";\n_".$matches[1][$count].';';
+						
+						//Store image on the mhtml document
+						$this->mhtml .= "--_\r\nContent-Location:{$mhtmlcount}\r\nContent-Transfer-Encoding:base64\r\n\r\n{$base64data}\r\n";
+						$mhtmlcount++;
+					}
+				}
+				//Replace the images
+				$code = str_replace(array_keys($imgreplace),array_values($imgreplace),$code);
+			}
+			
+			//Minify
+			if($this->yui == false && class_exists('Minify_CSS_Compressor'))
 			{
 				$code = trim(Minify_CSS_Compressor::process($code));
+			}elseif($this->yui == true && autoptimizeYUI::available()){
+				$code = autoptimizeYUI::compress('css',$code);
 			}
-			unset($code);
-			return true;
+			
+			$this->hashmap[md5($code)] = $hash;
 		}
-		
-		return false;
+		unset($code);
+		return true;
 	}
 	
 	//Caches the CSS in uncompressed, deflated and gzipped form.
 	public function cache()
 	{
+		if($this->datauris)
+		{
+			//MHTML Preparation
+			$this->mhtml = "/*\r\nContent-Type: multipart/related; boundary=\"_\"\r\n\r\n".$this->mhtml."*/\r\n";
+			$md5 = md5($this->mhtml);
+			$cache = new autoptimizeCache($md5,'txt');
+			if(!$cache->check())
+			{
+				//Cache our images for IE
+				$cache->cache($this->mhtml,'text/plain');
+			}
+			$mhtml = AUTOPTIMIZE_CACHE_URL.$cache->getname();
+		}
+		
+		//CSS cache
 		foreach($this->csscode as $media => $code)
 		{
-			$md5 = md5($code);
-			$cache = new autoptimizeCache($md5);
+			if($this->datauris)
+			{
+				//Images for ie! Get the right url
+				$code = str_replace('%%MHTML%%',$mhtml,$code);
+			}
+			
+			$md5 = $this->hashmap[md5($code)];
+			$cache = new autoptimizeCache($md5,'css');
 			if(!$cache->check())
 			{
 				//Cache our code

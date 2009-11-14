@@ -5,11 +5,17 @@ class autoptimizeCache
 	private $filename;
 	private $mime;
 	private $cachedir;
+	private $delayed;
 	
-	public function __construct($md5)
+	public function __construct($md5,$ext='php')
 	{
 		$this->cachedir = AUTOPTIMIZE_CACHE_DIR;
-		$this->filename = 'autoptimize_'.$md5.'.php';
+		$this->delayed = AUTOPTIMIZE_CACHE_DELAY;
+		$this->nogzip = AUTOPTIMIZE_CACHE_NOGZIP;
+		if($this->nogzip == false)
+			$this->filename = 'autoptimize_'.$md5.'.php';
+		else
+			$this->filename = 'autoptimize_'.$md5.'.'.$ext;
 	}
 	
 	public function check()
@@ -23,14 +29,37 @@ class autoptimizeCache
 		return true;
 	}
 	
+	public function retrieve()
+	{
+		if($this->check())
+		{
+			if($this->nogzip == false)
+				return file_get_contents($this->cachedir.$this->filename.'.none');
+			else
+				return file_get_contents($this->cachedir.$this->filename);
+		}
+		return false;
+	}
+	
 	public function cache($code,$mime)
 	{
-		$phpcode = file_get_contents(WP_PLUGIN_DIR.'/autoptimize/config/default.php');
-		$phpcode = str_replace(array('%%CONTENT%%','exit;'),array($mime,''),$phpcode);
-		file_put_contents($this->cachedir.$this->filename,$phpcode);
-		file_put_contents($this->cachedir.$this->filename.'.deflate',gzencode($code,9,FORCE_DEFLATE));
-		file_put_contents($this->cachedir.$this->filename.'.gzip',gzencode($code,9,FORCE_GZIP));
-		file_put_contents($this->cachedir.$this->filename.'.none',$code);
+		if($this->nogzip == false)
+		{
+			$file = ($this->delayed ? 'delayed.php' : 'default.php');
+			$phpcode = file_get_contents(WP_PLUGIN_DIR.'/autoptimize/config/'.$file);
+			$phpcode = str_replace(array('%%CONTENT%%','exit;'),array($mime,''),$phpcode);
+			file_put_contents($this->cachedir.$this->filename,$phpcode);
+			file_put_contents($this->cachedir.$this->filename.'.none',$code);
+			if(!$this->delayed)
+			{
+				//Compress now!
+				file_put_contents($this->cachedir.$this->filename.'.deflate',gzencode($code,9,FORCE_DEFLATE));
+				file_put_contents($this->cachedir.$this->filename.'.gzip',gzencode($code,9,FORCE_GZIP));
+			}
+		}else{
+			//Write code to cache without doing anything else
+			file_put_contents($this->cachedir.$this->filename,$code);			
+		}
 	}
 	
 	public function getname()
@@ -50,19 +79,21 @@ class autoptimizeCache
 		{
 			if(!in_array($file,array('.','..')) && strpos($file,'autoptimize') !== false && is_file(AUTOPTIMIZE_CACHE_DIR.$file))
 			{
-				@@unlink(AUTOPTIMIZE_CACHE_DIR.$file);
+				@unlink(AUTOPTIMIZE_CACHE_DIR.$file);
 			}
 		}
 		
 		//Do we need to clean WP Super Cache's cache files?
-		if(function_exists('wp_cache_clean_cache') && file_exists(WP_CONTENT_DIR.'/wp-cache-config.php'))
+		if(function_exists('wp_cache_clear_cache'))
 		{
-			$cacheconfig = file_get_contents(WP_CONTENT_DIR.'/wp-cache-config.php');
-			preg_match('#^\$file_prefix\s*=\s*(\'|")(.*)\\1;$#Um',$cacheconfig,$matches);
-			$prefix = $matches[2];
-			wp_cache_clean_cache($prefix);
-			unset($cacheconfig,$prefix);
-			echo 'WPSUPERCACHEEEE XD';
+			//Newer WP-Super-Cache
+			//See http://ocaoimh.ie/wp-super-cache-developers/
+			wp_cache_clear_cache();
+		}elseif(file_exists(WP_CONTENT_DIR.'/wp-cache-config.php') && function_exists('prune_super_cache')){
+			//Old WP-Super-Cache
+			global $cache_path;
+			prune_super_cache($cache_path.'supercache/',true);
+			prune_super_cache($cache_path,true);
 		}
 		
 		return true;
@@ -81,12 +112,17 @@ class autoptimizeCache
 		{
 			if(!in_array($file,array('.','..')) && strpos($file,'autoptimize') !== false)
 			{
-				if(is_file(AUTOPTIMIZE_CACHE_DIR.$file) && strpos($file,'none') !== false)
+				if(is_file(AUTOPTIMIZE_CACHE_DIR.$file))
 				{
-					++$count;
-				}/*else{
-					//Tricky one... it was a dir or a gzip/deflate file
-				}*/
+					if(AUTOPTIMIZE_CACHE_NOGZIP && (strpos($file,'.js') !== false || strpos($file,'.css') !== false))
+					{
+						$count++;
+					}elseif(!AUTOPTIMIZE_CACHE_NOGZIP && strpos($file,'.none') !== false){
+						$count++;
+					}/*else{
+						//Tricky one... it was a dir or a gzip/deflate file
+					}*/
+				}
 			}
 		}
 		

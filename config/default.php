@@ -1,4 +1,11 @@
 <?php exit;
+
+//Check everything exists before using it
+if(!isset($_SERVER['HTTP_ACCEPT_ENCODING']))
+	$_SERVER['HTTP_ACCEPT_ENCODING'] = '';
+if(!isset($_SERVER['HTTP_USER_AGENT']))
+	$_SERVER['HTTP_USER_AGENT'] = '';
+	
 // Determine supported compression method
 $gzip = strstr($_SERVER['HTTP_ACCEPT_ENCODING'], 'gzip');
 $deflate = strstr($_SERVER['HTTP_ACCEPT_ENCODING'], 'deflate');
@@ -19,16 +26,20 @@ if (!strstr($_SERVER['HTTP_USER_AGENT'], 'Opera') &&
 		$encoding = 'none';
 }
 
+//Some servers compress the output of PHP - Don't break in those cases
+if(ini_get('output_handler') == 'ob_gzhandler' || ini_get('zlib.output_compression') == 1)
+	$encoding = 'none';
+
 //Get data
 $contents = file_get_contents(__FILE__.'.'.$encoding);
 
-if (isset($encoding) && $encoding != 'none') 
+if(isset($encoding) && $encoding != 'none') 
 {
 	// Send compressed contents
 	header('Content-Encoding: '.$encoding);
-	header('Content-Length: '.strlen($contents));
 }
 header('Vary: Accept-Encoding');
+header('Content-Length: '.strlen($contents));
 
 header('Content-type: %%CONTENT%%; charset=utf-8');
 header('Cache-Control: max-age=315360000, public, must-revalidate');

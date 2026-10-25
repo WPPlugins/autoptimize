@@ -1,204 +1,102 @@
 <?php
-/*
-Plugin Name: Autoptimize
-Plugin URI: http://blog.futtta.be/autoptimize
-Description: Optimizes your website, concatenating the CSS and JavaScript code, and compressing it.
-Version: 1.7.2
-Author: Frank Goossens (futtta)
-Author URI: http://blog.futtta.be/
-Released under the GNU General Public License (GPL)
-http://www.gnu.org/licenses/gpl.txt
-*/
+/**
+ * Plugin Name: Autoptimize
+ * Plugin URI: https://autoptimize.com/pro/
+ * Description: Makes your site faster by optimizing CSS, JS, Images, Google fonts and more.
+ * Version: 3.1.17
+ * Author: Frank Goossens (futtta)
+ * Author URI: https://autoptimize.com/pro/
+ * Text Domain: autoptimize
+ * License: GPLv2
+ * Released under the GNU General Public License (GPL)
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
+ */
 
-if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
+/**
+ * Autoptimize main plugin file.
+ */
 
-// Load config and cache class
-include(WP_PLUGIN_DIR.'/autoptimize/classes/autoptimizeConfig.php');
-include(WP_PLUGIN_DIR.'/autoptimize/classes/autoptimizeCache.php');
 
-// Plugin dir constants (plugin url's defined later to accomodate domain mapped sites)
-define('AUTOPTIMIZE_CACHE_DIR',WP_CONTENT_DIR.'/cache/autoptimize/');
-define('AUTOPTIMIZE_CACHE_DELAY',true);
-define('WP_ROOT_DIR',str_replace('/wp-content','',WP_CONTENT_DIR));
-
-// Initialize the cache at least once
-$conf = autoptimizeConfig::instance();
-
-/* Check if we're updating, in which case we need to flush the cache
-to avoid old versions of aggregated files lingering around */
-
-$autoptimize_version="1.7.2";
-$autoptimize_db_version=get_option('autoptimize_version','none');
-
-if ($autoptimize_db_version !== $autoptimize_version) {
-	if ($autoptimize_db_version==="none") {
-        	add_action('admin_notices', 'autoptimize_install_config_notice');
-	} else if (strpos($autoptimize_db_version,"1.6.")!==false) {
-		// if user was on version 1.6.x, force advanced options to be shown by default
-		update_option('autoptimize_show_adv','1');
-
-		// and remove old options
-		$delete_options=array("autoptimize_cdn_css","autoptimize_cdn_css_url","autoptimize_cdn_js","autoptimize_cdn_js_url","autoptimize_cdn_img","autoptimize_cdn_img_url","autoptimize_css_yui","autoptimize_js_yui");
-		foreach ($delete_options as $del_opt) {
-			delete_option( $del_opt );
-		}
-
-		// and notify user to check result
-		add_action('admin_notices', 'autoptimize_update_config_notice');
-	}
-	
-	autoptimizeCache::clearall();
-	update_option('autoptimize_version',$autoptimize_version);
-	$autoptimize_db_version=$autoptimize_version;
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
 }
 
-// Do we gzip when caching?
-define('AUTOPTIMIZE_CACHE_NOGZIP',(bool) $conf->get('autoptimize_cache_nogzip'));
+define( 'AUTOPTIMIZE_PLUGIN_VERSION', '3.1.17' );
 
-// Load translations
-$plugin_dir = basename(dirname(__FILE__));
-load_plugin_textdomain('autoptimize','wp-content/plugins/'.$plugin_dir.'/localization',$plugin_dir.'/localization');
+// plugin_dir_path() returns the trailing slash!
+define( 'AUTOPTIMIZE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'AUTOPTIMIZE_PLUGIN_FILE', __FILE__ );
 
-function autoptimize_install_config_notice() {
-	echo '<div class="updated"><p>';
-	_e('Thank you for installing and activating Autoptimize. Please configure it under "Settings" -> "Autoptimize" to start improving your site\'s performance.', 'autoptimize' );
-	echo '</p></div>';
+// Bail early if attempting to run on non-supported php versions.
+if ( version_compare( PHP_VERSION, '5.6', '<' ) ) {
+    function autoptimize_incompatible_admin_notice() {
+        echo '<div class="error"><p>' . esc_html__( 'Autoptimize requires PHP 5.6 (or higher) to function properly. Please upgrade PHP. The Plugin has been auto-deactivated.', 'autoptimize' ) . '</p></div>';
+        if ( isset( $_GET['activate'] ) ) {
+            unset( $_GET['activate'] );
+        }
+    }
+    function autoptimize_deactivate_self() {
+        deactivate_plugins( plugin_basename( AUTOPTIMIZE_PLUGIN_FILE ) );
+    }
+    add_action( 'admin_notices', 'autoptimize_incompatible_admin_notice' );
+    add_action( 'admin_init', 'autoptimize_deactivate_self' );
+    return;
 }
 
-function autoptimize_update_config_notice() {
-        echo '<div class="updated"><p>';
-	_e('Autoptimize has just been updated. Please <strong>test your site now</strong> and adapt Autoptimize config if needed.', 'autoptimize' );
-	echo '</p></div>';
-	}
+function autoptimize_autoload( $class_name ) {
+    if ( in_array( $class_name, array( 'AO_Minify_HTML', 'JSMin' ) ) ) {
+        $file     = strtolower( $class_name );
+        $file     = str_replace( '_', '-', $file );
+        $path     = dirname( __FILE__ ) . '/classes/external/php/';
+        $filepath = $path . $file . '.php';
+    } elseif ( false !== strpos( $class_name, 'Autoptimize\\tubalmartin\\CssMin' ) ) {
+        $file     = str_replace( 'Autoptimize\\tubalmartin\\CssMin\\', '', $class_name );
+        $path     = dirname( __FILE__ ) . '/classes/external/php/yui-php-cssmin-bundled/';
+        $filepath = $path . $file . '.php';
+    } elseif ( 'autoptimize' === substr( $class_name, 0, 11 ) ) {
+        // One of our "old" classes.
+        $file     = $class_name;
+        $path     = dirname( __FILE__ ) . '/classes/';
+        $filepath = $path . $file . '.php';
+    } elseif ( 'PAnD' === $class_name ) {
+        $file     = 'persist-admin-notices-dismissal';
+        $path     = dirname( __FILE__ ) . '/classes/external/php/persist-admin-notices-dismissal/';
+        $filepath = $path . $file . '.php';
+    }
 
-// Set up the buffering
-function autoptimize_start_buffering()
-{
-	if (!is_feed()) {
+    // If we didn't match one of our rules, bail!
+    if ( ! isset( $filepath ) || ! is_readable( $filepath ) ) {
+        return;
+    }
 
-	// Config element
-	$conf = autoptimizeConfig::instance();
-	
-	// Load our base class
-	include(WP_PLUGIN_DIR.'/autoptimize/classes/autoptimizeBase.php');
-	
-	// Load extra classes and set some vars
-	if($conf->get('autoptimize_html'))
-	{
-		include(WP_PLUGIN_DIR.'/autoptimize/classes/autoptimizeHTML.php');
-		// BUG: new minify-html does not support keeping HTML comments, skipping for now
-		// if (defined('AUTOPTIMIZE_LEGACY_MINIFIERS')) {
-			@include(WP_PLUGIN_DIR.'/autoptimize/classes/external/php/minify-html.php');
-		// } else {
-		//	@include(WP_PLUGIN_DIR.'/autoptimize/classes/external/php/minify-2.1.7-html.php');
-		// }
-	}
-	
-	if($conf->get('autoptimize_js'))
-	{
-		include(WP_PLUGIN_DIR.'/autoptimize/classes/autoptimizeScripts.php');
-		if (!class_exists('JSMin')) {
-			if (defined('AUTOPTIMIZE_LEGACY_MINIFIERS')) {
-				@include(WP_PLUGIN_DIR.'/autoptimize/classes/external/php/jsmin-1.1.1.php');
-			} else {
-				@include(WP_PLUGIN_DIR.'/autoptimize/classes/external/php/minify-2.1.7-jsmin.php');
-			}
-		}
-		define('CONCATENATE_SCRIPTS',false);
-		define('COMPRESS_SCRIPTS',false);
-	}
-	
-	if($conf->get('autoptimize_css'))
-	{
-		include(WP_PLUGIN_DIR.'/autoptimize/classes/autoptimizeStyles.php');
-		if (defined('AUTOPTIMIZE_LEGACY_MINIFIERS')) {
-			if (!class_exists('Minify_CSS_Compressor')) {
-				@include(WP_PLUGIN_DIR.'/autoptimize/classes/external/php/minify-css-compressor.php');
-			}
-		} else {
-			if (!class_exists('CSSmin')) {
-				@include(WP_PLUGIN_DIR.'/autoptimize/classes/external/php/yui-php-cssmin-2.4.8-1.php');
-			}
-		}
-		define('COMPRESS_CSS',false);
-	}
-			
-	// Now, start the real thing!
-	ob_start('autoptimize_end_buffering');
-	}
+    require $filepath;
 }
 
-//Action on end - 
-function autoptimize_end_buffering($content)
-{
-	// load URL constants as late as possible to allow domain mapper to kick in
-	if (function_exists(domain_mapping_siteurl)) {
-		define('AUTOPTIMIZE_WP_SITE_URL',domain_mapping_siteurl());
-		define('AUTOPTIMIZE_WP_CONTENT_URL',str_replace(get_original_url(AUTOPTIMIZE_WP_SITE_URL),AUTOPTIMIZE_WP_SITE_URL,content_url()));
-	} else {
-		define('AUTOPTIMIZE_WP_SITE_URL',site_url());
-		define('AUTOPTIMIZE_WP_CONTENT_URL',content_url());
-	}
-	define('AUTOPTIMIZE_CACHE_URL',AUTOPTIMIZE_WP_CONTENT_URL.'/cache/autoptimize/');
-	define('AUTOPTIMIZE_WP_ROOT_URL',str_replace('/wp-content','',AUTOPTIMIZE_WP_CONTENT_URL));
-	// Config element
-	$conf = autoptimizeConfig::instance();
-	
-	// Choose the classes
-	$classes = array();
-	if($conf->get('autoptimize_js'))
-		$classes[] = 'autoptimizeScripts';
-	if($conf->get('autoptimize_css'))
-		$classes[] = 'autoptimizeStyles';
-	if($conf->get('autoptimize_html'))
-		$classes[] = 'autoptimizeHTML';
-		
-	// Set some options
-	$classoptions = array(
-		'autoptimizeScripts' => array(
-			'justhead' => $conf->get('autoptimize_js_justhead'),
-			'forcehead' => $conf->get('autoptimize_js_forcehead'),
-			'trycatch' => $conf->get('autoptimize_js_trycatch'),
-			'js_exclude' => $conf->get('autoptimize_js_exclude'),
-			'cdn_url' => $conf->get('autoptimize_cdn_url')
-		),
-		'autoptimizeStyles' => array(
-			'justhead' => $conf->get('autoptimize_css_justhead'),
-			'datauris' => $conf->get('autoptimize_css_datauris'),
-			'defer' => $conf->get('autoptimize_css_defer'),
-			'css_exclude' => $conf->get('autoptimize_css_exclude'),
-			'cdn_url' => $conf->get('autoptimize_cdn_url')
-		),
-		'autoptimizeHTML' => array(
-			'keepcomments' => $conf->get('autoptimize_html_keepcomments')
-		)
-	);
-		
-	
-	// Run the classes
-	foreach($classes as $name)
-	{
-		$instance = new $name($content);
-		if($instance->read($classoptions[$name]))
-		{
-			$instance->minify();
-			$instance->cache();
-			$content = $instance->getcontent();
-		}
-		unset($instance);
-	}
-	return $content;
+spl_autoload_register( 'autoptimize_autoload' );
+
+// Load WP CLI command(s) on demand.
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+    require AUTOPTIMIZE_PLUGIN_DIR . 'classes/autoptimizeCLI.php';
 }
 
-if(autoptimizeCache::cacheavail())
-{
-	$conf = autoptimizeConfig::instance();
-	if( $conf->get('autoptimize_html') || $conf->get('autoptimize_js') || $conf->get('autoptimize_css') || $conf->get('autoptimize_cdn_js') || $conf->get('autoptimize_cdn_css'))
-	{
-		// Hook to wordpress
-		add_action('template_redirect','autoptimize_start_buffering',2);
-	}
+// filter to disable AO both on front- and backend.
+if ( apply_filters( 'autoptimize_filter_disable_plugin', false ) ) {
+    return;
 }
 
-// Do not pollute other plugins
-unset($conf);
+/**
+ * Retrieve the instance of the main plugin class.
+ *
+ * @return autoptimizeMain
+ */
+function autoptimize() {
+    static $plugin = null;
+
+    if ( null === $plugin ) {
+        $plugin = new autoptimizeMain( AUTOPTIMIZE_PLUGIN_VERSION, AUTOPTIMIZE_PLUGIN_FILE );
+    }
+
+    return $plugin;
+}
+
+autoptimize()->run();
